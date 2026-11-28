@@ -604,12 +604,12 @@ def _create_kenya_salary_components():
 		_upsert_salary_component(comp_data)
 
 
-# HRMS applies Income Tax Slab bands to ANNUAL taxable income, so the KRA monthly
-# bands (24,000 / 32,333 / 500,000 / 800,000) are multiplied by 12. Personal
-# relief (KES 2,400 a month, a tax credit) cannot be expressed in an Income Tax
-# Slab; the 10% first band taxes exactly the amount the relief cancels, so it is
-# a 0% band here. Exact for earners above the first band; below it, tax is nil
-# either way.
+# Reference slab only. The PAYE amount on a Kenya Salary Slip is computed by
+# KenyaCalculator from Kenya Payroll Settings (monthly bands, personal and insurance
+# relief) and overwrites whatever HRMS derives from this slab. HRMS still needs a slab on
+# the Salary Structure Assignment to evaluate its variable-tax component, so the KRA monthly
+# bands (24,000 / 32,333 / 500,000 / 800,000) are multiplied by 12 here, with personal
+# relief folded into a 0% first band.
 KENYA_PAYE_SLAB_BANDS = [
 	{"from_amount": 0, "to_amount": 288000, "rate": 0},
 	{"from_amount": 288001, "to_amount": 387996, "rate": 25},

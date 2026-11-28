@@ -16,6 +16,7 @@ _mock_frappe._dict = dict  # frappe._dict is a dict subclass; plain dict is fine
 _mock_frappe.has_permission = MagicMock(return_value=True)
 _mock_frappe.throw = MagicMock(side_effect=None)
 
+_real_modules = {name: sys.modules.get(name) for name in ("frappe", "frappe.utils")}
 sys.modules["frappe"] = _mock_frappe
 sys.modules["frappe.utils"] = _mock_frappe.utils
 
@@ -26,6 +27,14 @@ for mod in list(sys.modules):
 
 from payroll_africa.api import calculate_deductions, get_supported_countries  # noqa: E402
 from payroll_africa.engine.registry import COUNTRY_MAP  # noqa: E402
+
+# Put real frappe back so integration tests in the same run (e.g. test_kenya_salary_slip)
+# do not import the mock.
+for _name, _module in _real_modules.items():
+	if _module is None:
+		sys.modules.pop(_name, None)
+	else:
+		sys.modules[_name] = _module
 
 
 class TestGetSupportedCountries(unittest.TestCase):

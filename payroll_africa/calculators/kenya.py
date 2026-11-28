@@ -24,9 +24,20 @@ class KenyaCalculator(BaseCalculator):
 		emp_ahl = gross * (flt(self.settings.ahl_employee_rate) / 100)
 		results["Housing Levy"] = {"amount": emp_ahl, "is_employer_only": False}
 
-		# Note: PAYE is NOT computed here — it is handled by HRMS via Income Tax Slab.
-		# The NSSF, SHIF, and Housing Levy amounts above are deducted before PAYE
-		# by configuring them as pre-tax deductions in the Salary Structure.
+		# 4. PAYE - computed here, not by HRMS. HRMS evaluates its variable-tax component
+		# before this engine fills the statutory rows, so it never sees them as exempt, and
+		# it annualises over the remaining payroll period, which distorts a mid-year start.
+		# Kenya PAYE is a plain monthly computation, and Kenya Payroll Settings is the
+		# single source of truth for bands and reliefs (the Income Tax Slab is not used for
+		# the amount, so personal relief is applied exactly once, here).
+		pre_tax = [flt(nssf["employee"], 2), flt(shif, 2), flt(emp_ahl, 2)]
+		taxable = self._get_taxable_pay(salary_slip, gross) - sum(pre_tax) - self._other_exempt_deductions(
+			salary_slip
+		)
+		results[self._get_paye_component(salary_slip)] = {
+			"amount": self._compute_paye(taxable, insurance_premium=flt(shif, 2)),
+			"is_employer_only": False,
+		}
 
 		# Employer-only components
 		results["NSSF Employer"] = {"amount": nssf["employer"], "is_employer_only": True}
@@ -40,37 +51,55 @@ class KenyaCalculator(BaseCalculator):
 
 		return results
 
-	def _compute_paye(self, gross, allowable_deductions):
-		"""Compute PAYE using monthly progressive bands.
+	def _get_taxable_pay(self, salary_slip, gross):
+		"""Sum of tax-applicable earnings; gross when the slip has no earning rows."""
+		rows = [r for r in salary_slip.earnings or [] if not r.statistical_component]
+		if not rows:
+			return gross
+		return sum(flt(r.amount) for r in rows if r.is_tax_applicable)
 
-		Kenya PAYE: personal relief is a TAX CREDIT (subtracted from tax),
-		not an income deduction. This matches KRA computation.
+	def _other_exempt_deductions(self, salary_slip):
+		"""Pre-tax deductions on the slip that this calculator does not compute (e.g. a pension row)."""
+		own = {"NSSF Employee", "SHIF", "Housing Levy"}
+		return sum(
+			flt(r.amount)
+			for r in salary_slip.deductions or []
+			if r.exempted_from_income_tax and not r.statistical_component and r.salary_component not in own
+		)
+
+	def _get_paye_component(self, salary_slip):
+		"""Reuse the slip's existing tax row (any name) so PAYE is never posted twice."""
+		for row in salary_slip.deductions or []:
+			if row.variable_based_on_taxable_salary:
+				return row.salary_component
+		return "PAYE"
+
+	def _compute_paye(self, taxable, insurance_premium=0):
+		"""Monthly PAYE on `taxable` pay using Kenya Payroll Settings bands.
+
+		Bands are treated as contiguous (each starts where the previous one ends); the
+		KES 1 gaps in the stored from_amount values are display artefacts. Personal and
+		insurance relief are TAX CREDITS (KRA), not income deductions. Insurance relief
+		is insurance_relief_rate % of the premium (SHIF) capped at insurance_relief_cap.
 		"""
-		taxable = gross - allowable_deductions
 		if taxable <= 0:
 			return 0
 
-		# Monthly progressive bands from Kenya Payroll Settings
 		tax = 0
-		bands = self.settings.paye_bands or []
-		for band in bands:
-			lower = flt(band.from_amount)
+		lower = 0
+		for band in self.settings.paye_bands or []:
 			upper = flt(band.to_amount)
-			rate = flt(band.rate) / 100
-
-			if taxable <= lower:
+			top = min(taxable, upper) if upper else taxable
+			tax += (top - lower) * flt(band.rate) / 100
+			if not upper or taxable <= upper:
 				break
+			lower = upper
 
-			band_ceiling = upper if upper > 0 else taxable
-			taxable_in_band = min(taxable, band_ceiling) - lower
-			if taxable_in_band > 0:
-				tax += taxable_in_band * rate
-
-		# Personal relief is a TAX CREDIT (subtracted from computed tax)
-		personal_relief = flt(self.settings.personal_relief)
-		paye = max(tax - personal_relief, 0)
-
-		return flt(paye, 2)
+		insurance_relief = min(
+			flt(insurance_premium) * flt(self.settings.insurance_relief_rate) / 100,
+			flt(self.settings.insurance_relief_cap),
+		)
+		return flt(max(tax - flt(self.settings.personal_relief) - insurance_relief, 0), 2)
 
 	def _compute_nssf(self, gross):
 		"""Compute NSSF Tier I + Tier II per NSSF Act 2013 (2025 rates).

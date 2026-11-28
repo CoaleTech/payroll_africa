@@ -1,16 +1,8 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from payroll_africa.calculators.kenya import KenyaCalculator
-
-
-def make_band(from_amount, to_amount, rate):
-	"""Create a mock PAYE/NSSF band row."""
-	b = MagicMock()
-	b.from_amount = from_amount
-	b.to_amount = to_amount
-	b.rate = rate
-	return b
 
 
 def make_settings():
@@ -27,27 +19,40 @@ def make_settings():
 	settings.nssf_tier2_cap = 5940
 	settings.nita_amount = 50
 	settings.personal_relief = 2400
-	# KRA PAYE monthly bands (calculator uses monthly gross)
+	settings.insurance_relief_rate = 15
+	settings.insurance_relief_cap = 5000
+	# Monthly bands as stored in Kenya Payroll Settings (note the KES 1 gaps in from_amount).
 	settings.paye_bands = [
-		make_band(0,      24000,   10),
-		make_band(24001,  32333,   25),
-		make_band(32334,  500000,  30),
-		make_band(500001, 800000,  32.5),
-		make_band(800001, 0,       35),
+		SimpleNamespace(from_amount=0, to_amount=24000, rate=10),
+		SimpleNamespace(from_amount=24001, to_amount=32333, rate=25),
+		SimpleNamespace(from_amount=32334, to_amount=500000, rate=30),
+		SimpleNamespace(from_amount=500001, to_amount=800000, rate=32.5),
+		SimpleNamespace(from_amount=800001, to_amount=0, rate=35),
 	]
 	return settings
 
 
-def make_salary_slip(gross_pay, basic_pay=None):
-	"""Create mock Salary Slip."""
+def make_row(component, amount, **flags):
+	row = dict(
+		salary_component=component,
+		amount=amount,
+		is_tax_applicable=0,
+		statistical_component=0,
+		exempted_from_income_tax=0,
+		variable_based_on_taxable_salary=0,
+	)
+	row.update(flags)
+	return SimpleNamespace(**row)
+
+
+def make_salary_slip(gross_pay, basic_pay=None, earnings=None, deductions=None):
+	"""Create mock Salary Slip; earnings default to one taxable Basic Salary row equal to gross."""
 	slip = MagicMock()
 	slip.gross_pay = gross_pay
-	slip.earnings = []
-	if basic_pay is not None:
-		earning = MagicMock()
-		earning.salary_component = "Basic Salary"
-		earning.amount = basic_pay
-		slip.earnings.append(earning)
+	if earnings is None:
+		earnings = [make_row("Basic Salary", basic_pay if basic_pay is not None else gross_pay, is_tax_applicable=1)]
+	slip.earnings = earnings
+	slip.deductions = deductions or []
 	return slip
 
 
@@ -142,7 +147,7 @@ class TestKenyaCalculator(unittest.TestCase):
 		self.assertTrue(results["NITA"]["is_employer_only"])
 
 	def test_full_computation_50k(self):
-		"""Full computation for KES 50,000 gross — employee totals exclude PAYE."""
+		"""Full computation for KES 50,000 gross."""
 		slip = make_salary_slip(50000)
 		results = self.calculator.compute(slip)
 
@@ -159,19 +164,11 @@ class TestKenyaCalculator(unittest.TestCase):
 		# NITA: 50
 		self.assertEqual(get_amount(results, "NITA"), 50.0)
 
-		# Non-PAYE employee deductions: NSSF(3000) + SHIF(1375) + AHL(750) = 5125
-		non_paye_employee = sum(
-			v["amount"] for k, v in results.items()
-			if not v["is_employer_only"] and k != "PAYE"
+		# Total employee deductions (before PAYE): 3000 + 1375 + 750 = 5125
+		employee_deductions = sum(
+			v["amount"] for k, v in results.items() if not v["is_employer_only"] and k != "PAYE"
 		)
-		self.assertEqual(round(non_paye_employee, 2), 5125.0)
-
-	def test_paye_computed(self):
-		"""PAYE should be in results (calculator overrides HRMS slab)."""
-		slip = make_salary_slip(50000)
-		results = self.calculator.compute(slip)
-		self.assertIn("PAYE", results)
-		self.assertFalse(results["PAYE"]["is_employer_only"])
+		self.assertEqual(round(employee_deductions, 2), 5125.0)
 
 	def test_all_components_present(self):
 		"""All expected components should be in results."""
@@ -179,46 +176,80 @@ class TestKenyaCalculator(unittest.TestCase):
 		results = self.calculator.compute(slip)
 
 		expected = {
-			"NSSF Employee", "NSSF Employer", "SHIF",
-			"Housing Levy", "Employer Housing Levy", "NITA", "PAYE",
+			"NSSF Employee",
+			"NSSF Employer",
+			"SHIF",
+			"Housing Levy",
+			"Employer Housing Levy",
+			"NITA",
+			"PAYE",
 		}
 		self.assertEqual(set(results.keys()), expected)
+		self.assertFalse(results["PAYE"]["is_employer_only"])
 
-	def test_paye_zero_below_personal_relief(self):
-		"""Gross 25,000: tax before relief < 2,400 so PAYE = 0."""
-		# NSSF: Tier I=540 + Tier II=(25000-9000)*6%=960 = 1500
-		# taxable = 25000 - 1500 = 23500
-		# Band 0-24000: 23500 * 10% = 2350 < personal_relief 2400 => PAYE = 0
-		slip = make_salary_slip(25000)
-		results = self.calculator.compute(slip)
-		self.assertEqual(get_amount(results, "PAYE"), 0.0)
+	# --- PAYE -------------------------------------------------------------
 
-	def test_paye_amount_30k(self):
-		"""Gross 30,000: spot-check PAYE calculation with personal relief.
+	def test_paye_live_dry_run_case(self):
+		"""Gross 90,126.61: taxable 80,888.63, band tax 19,049.94, less 2,400 and SHIF relief 371.77."""
+		results = self.calculator.compute(make_salary_slip(90126.61))
 
-		allowable = NSSF(1800) + SHIF(825) + AHL(450) = 3,075
-		taxable = 30,000 - 3,075 = 26,925
-		Band 0-24000:    24000 * 10% = 2,400
-		Band 24001-32333: 2925 * 25% =   731.25
-		Tax before relief = 3,131.25; after 2,400 relief => PAYE = 731.25
-		"""
-		slip = make_salary_slip(30000)
-		results = self.calculator.compute(slip)
-		self.assertEqual(get_amount(results, "PAYE"), 731.25)
+		self.assertEqual(get_amount(results, "NSSF Employee"), 5407.60)
+		self.assertEqual(get_amount(results, "SHIF"), 2478.48)
+		self.assertEqual(get_amount(results, "Housing Levy"), 1351.90)
+		self.assertAlmostEqual(results["PAYE"]["amount"], 16278.17, delta=0.01)
 
-	def test_paye_amount_50k(self):
-		"""Gross 50,000: PAYE spans three bands.
+	def test_paye_nil_below_first_band(self):
+		"""Taxable 22,437.50: band tax 2,243.75 is wiped out by personal relief."""
+		results = self.calculator.compute(make_salary_slip(25000))
+		self.assertEqual(results["PAYE"]["amount"], 0)
 
-		allowable = NSSF(3000) + SHIF(1375) + AHL(750) = 5,125
-		taxable = 50,000 - 5,125 = 44,875
-		Band 0-24000:      24000 * 10%  = 2,400.00
-		Band 24001-32333:   8333 * 25%  = 2,083.25
-		Band 32334-500000: 12542 * 30%  = 3,762.60
-		Tax before relief = 8,245.85; after 2,400 relief => PAYE = 5,845.85
-		"""
-		slip = make_salary_slip(50000)
-		results = self.calculator.compute(slip)
-		self.assertEqual(get_amount(results, "PAYE"), 5845.85)
+	def test_paye_nil_on_zero_gross(self):
+		self.assertEqual(self.calculator.compute(make_salary_slip(0))["PAYE"]["amount"], 0)
+
+	def test_paye_second_band(self):
+		"""Gross 30,000: taxable 26,925 -> 3,131.25 - 2,400 - 123.75 insurance relief."""
+		results = self.calculator.compute(make_salary_slip(30000))
+		self.assertAlmostEqual(results["PAYE"]["amount"], 607.50, delta=0.01)
+
+	def test_paye_32_5_percent_band(self):
+		"""Gross 700,000: taxable 663,770 reaches the 32.5% band."""
+		results = self.calculator.compute(make_salary_slip(700000))
+		self.assertAlmostEqual(results["PAYE"]["amount"], 192721.10, delta=0.01)
+
+	def test_paye_35_percent_band_with_insurance_relief_cap(self):
+		"""Gross 1,300,000: 35% band; 15% of SHIF (5,362.50) is capped at 5,000."""
+		results = self.calculator.compute(make_salary_slip(1300000))
+		self.assertAlmostEqual(results["PAYE"]["amount"], 388277.85, delta=0.01)
+
+	def test_paye_bands_are_contiguous(self):
+		"""Taxable exactly on a band edge is taxed once, with no KES 1 gap at the next from_amount."""
+		self.assertAlmostEqual(
+			self.calculator._compute_paye(32333, insurance_premium=0), 2400 + 8333 * 0.25 - 2400, places=2
+		)
+
+	def test_paye_uses_only_tax_applicable_earnings(self):
+		"""A non-taxable allowance raises gross (and NSSF/SHIF/AHL) but not taxable pay."""
+		earnings = [
+			make_row("Basic Salary", 80000, is_tax_applicable=1),
+			make_row("Reimbursement", 20000, is_tax_applicable=0),
+		]
+		taxed = self.calculator.compute(make_salary_slip(100000, earnings=earnings))["PAYE"]["amount"]
+		all_taxable = self.calculator.compute(make_salary_slip(100000))["PAYE"]["amount"]
+		self.assertLess(taxed, all_taxable)
+
+	def test_paye_honours_other_exempt_deductions(self):
+		"""A pre-tax deduction the calculator does not compute (e.g. pension) reduces taxable pay."""
+		plain = self.calculator.compute(make_salary_slip(100000))["PAYE"]["amount"]
+		pension = make_row("Pension", 10000, exempted_from_income_tax=1)
+		with_pension = self.calculator.compute(make_salary_slip(100000, deductions=[pension]))["PAYE"]["amount"]
+		self.assertAlmostEqual(plain - with_pension, 10000 * 0.30, delta=0.01)
+
+	def test_paye_reuses_existing_tax_row_name(self):
+		"""A slip that already carries a variable-tax row under another name gets PAYE on that row."""
+		legacy = make_row("Income Tax", 0, variable_based_on_taxable_salary=1)
+		results = self.calculator.compute(make_salary_slip(50000, deductions=[legacy]))
+		self.assertIn("Income Tax", results)
+		self.assertNotIn("PAYE", results)
 
 
 if __name__ == "__main__":

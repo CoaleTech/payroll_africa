@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Raw SQL replaced with Frappe Query Builder / ORM: all report queries (shared helpers `slip_rows`, `component_lines`, `deduction_details` in `report/utils.py`; `standard_slip_conditions` and the per-report `get_conditions` SQL-string builders are removed), the Salary Component link query in `api.py`, and the `fix_custom_field_names` patch. Report output is unchanged.
 
+### Fixed
+- Kenya PAYE on a Salary Slip ignored NSSF, SHIF and Housing Levy, and insurance relief was never applied (live dry run: 18,728.91 instead of 16,278.17 on gross 90,126.61). HRMS evaluates its variable-tax component before this app fills the statutory rows, and annualises over the remaining payroll period. `KenyaCalculator` now computes PAYE itself from Kenya Payroll Settings: taxable pay (tax-applicable earnings less NSSF, SHIF, Housing Levy and any other exempt deduction) taxed on the monthly bands, less personal relief and insurance relief (`insurance_relief_rate` % of SHIF, capped at `insurance_relief_cap`). The Income Tax Slab is still required by HRMS but no longer sets the PAYE amount. Salary Slips drafted before this fix keep their old PAYE until re-saved.
+
 ## [0.0.4] - 2026-07-24
 
 Automatic country setup, complete documentation, and a demo video.

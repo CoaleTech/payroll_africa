@@ -17,11 +17,11 @@ class KenyaCalculator(BaseCalculator):
 		# 2. SHIF (deducted before PAYE)
 		shif_rate = flt(self.settings.shif_rate) / 100
 		shif_min = flt(self.settings.shif_minimum)
-		shif = max(gross * shif_rate, shif_min) if gross > 0 else 0
+		shif = flt(max(gross * shif_rate, shif_min), 0) if gross > 0 else 0
 		results["SHIF"] = {"amount": shif, "is_employer_only": False}
 
 		# 3. Housing Levy - employee portion only (deducted before PAYE per 2025 rules)
-		emp_ahl = gross * (flt(self.settings.ahl_employee_rate) / 100)
+		emp_ahl = flt(gross * (flt(self.settings.ahl_employee_rate) / 100), 0)
 		results["Housing Levy"] = {"amount": emp_ahl, "is_employer_only": False}
 
 		# 4. PAYE - computed here, not by HRMS. HRMS evaluates its variable-tax component
@@ -42,7 +42,7 @@ class KenyaCalculator(BaseCalculator):
 		# Employer-only components
 		results["NSSF Employer"] = {"amount": nssf["employer"], "is_employer_only": True}
 
-		empr_ahl = gross * (flt(self.settings.ahl_employer_rate) / 100)
+		empr_ahl = flt(gross * (flt(self.settings.ahl_employer_rate) / 100), 0)
 		results["Employer Housing Levy"] = {"amount": empr_ahl, "is_employer_only": True}
 
 		nita = flt(self.settings.nita_amount)
@@ -123,7 +123,7 @@ class KenyaCalculator(BaseCalculator):
 		tier2_base = max(gross - lel, 0) if gross > 0 else 0
 		tier2 = min(tier2_base * tier2_rate, tier2_cap) if tier2_cap else tier2_base * tier2_rate
 
-		total = tier1 + tier2
+		total = flt(tier1 + tier2, 0)  # payslips round NSSF to whole shillings
 		return {
 			"employee": total,
 			"employer": total,  # employer matches employee

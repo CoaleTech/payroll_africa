@@ -21,8 +21,9 @@ STATUTORY = ("NSSF Employee", "SHIF", "Housing Levy", "PAYE")
 # 24,000@10% / 32,333@25% / 500,000@30% / 800,000@32.5% / above@35%,
 # less personal relief 2,400 and insurance relief min(15% of SHIF, 5,000).
 CASES = {
-	"live_dry_run": (90126.61, 5407.60, 2478.48, 1351.90, 16278.17),
-	"below_first_band": (25000, 1500, 687.50, 375, 0),
+	"live_dry_run": (90126.61, 5408, 2478, 1352, 16278.23),
+	"below_first_band": (25000, 1500, 688, 375, 0),
+	"payslip_58091": (58091, 3485, 1598, 871, 7784.75),
 	"second_band": (30000, 1800, 825, 450, 607.50),
 	"shif_minimum": (5000, 300, 300, 75, 0),
 	"nssf_capped": (150000, 6480, 4125, 2250, 32908.10),
@@ -207,7 +208,7 @@ class TestKenyaSalarySlip(FrappeTestCase):
 			slip = frappe.get_doc("Salary Slip", slip.name)
 			slip.save()
 			self.assertEqual(self._amounts(slip), before)
-		self.assertAlmostEqual(before["PAYE"], 16278.17, delta=0.01)
+		self.assertAlmostEqual(before["PAYE"], 16278.23, delta=0.01)
 
 	def test_net_pay_uses_paye(self):
 		slip = self._make_slip(CASES["live_dry_run"][0])

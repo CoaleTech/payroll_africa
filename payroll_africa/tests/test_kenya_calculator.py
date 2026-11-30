@@ -190,13 +190,13 @@ class TestKenyaCalculator(unittest.TestCase):
 	# --- PAYE -------------------------------------------------------------
 
 	def test_paye_live_dry_run_case(self):
-		"""Gross 90,126.61: taxable 80,888.63, band tax 19,049.94, less 2,400 and SHIF relief 371.77."""
+		"""Gross 90,126.61: whole-shilling NSSF/SHIF/AHL (5,408 / 2,478 / 1,352), taxable 80,888.61, less 2,400 and SHIF relief 371.70."""
 		results = self.calculator.compute(make_salary_slip(90126.61))
 
-		self.assertEqual(get_amount(results, "NSSF Employee"), 5407.60)
-		self.assertEqual(get_amount(results, "SHIF"), 2478.48)
-		self.assertEqual(get_amount(results, "Housing Levy"), 1351.90)
-		self.assertAlmostEqual(results["PAYE"]["amount"], 16278.17, delta=0.01)
+		self.assertEqual(get_amount(results, "NSSF Employee"), 5408)
+		self.assertEqual(get_amount(results, "SHIF"), 2478)
+		self.assertEqual(get_amount(results, "Housing Levy"), 1352)
+		self.assertAlmostEqual(results["PAYE"]["amount"], 16278.23, delta=0.01)
 
 	def test_paye_nil_below_first_band(self):
 		"""Taxable 22,437.50: band tax 2,243.75 is wiped out by personal relief."""
@@ -241,7 +241,7 @@ class TestKenyaCalculator(unittest.TestCase):
 		"""Kimzone-style structures leave Is Tax Applicable off; PAYE must not collapse to 0."""
 		unflagged = [make_row("Basic Salary", 90126.61)]
 		paye = self.calculator.compute(make_salary_slip(90126.61, earnings=unflagged))["PAYE"]["amount"]
-		self.assertAlmostEqual(paye, 16278.17, delta=0.01)
+		self.assertAlmostEqual(paye, 16278.23, delta=0.01)
 
 	def test_paye_honours_other_exempt_deductions(self):
 		"""A pre-tax deduction the calculator does not compute (e.g. pension) reduces taxable pay."""

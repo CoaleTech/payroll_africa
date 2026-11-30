@@ -237,6 +237,12 @@ class TestKenyaCalculator(unittest.TestCase):
 		all_taxable = self.calculator.compute(make_salary_slip(100000))["PAYE"]["amount"]
 		self.assertLess(taxed, all_taxable)
 
+	def test_paye_taxes_gross_when_no_earning_is_flagged_taxable(self):
+		"""Kimzone-style structures leave Is Tax Applicable off; PAYE must not collapse to 0."""
+		unflagged = [make_row("Basic Salary", 90126.61)]
+		paye = self.calculator.compute(make_salary_slip(90126.61, earnings=unflagged))["PAYE"]["amount"]
+		self.assertAlmostEqual(paye, 16278.17, delta=0.01)
+
 	def test_paye_honours_other_exempt_deductions(self):
 		"""A pre-tax deduction the calculator does not compute (e.g. pension) reduces taxable pay."""
 		plain = self.calculator.compute(make_salary_slip(100000))["PAYE"]["amount"]

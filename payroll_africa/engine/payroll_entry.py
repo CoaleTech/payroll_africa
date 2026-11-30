@@ -11,9 +11,10 @@ _SUFFIXES = {s for s in COUNTRY_SUFFIX_MAP.values() if s}  # Kenya's "" suffix m
 # payroll_africa: "NSSF Employee TZ", "Pension Employee MW", "INSS Employee BI", "NAPSA Employee ZM", "SHIF", "CBHI RW", ...).
 _NSSF = re.compile(r"\b(NSSF|INSS|NAPSA|Pension)\b", re.I)  # pension / social security
 _SHA = re.compile(r"\b(SHA|SHIF|CBHI|NHIMA|NHIS|Health)\b", re.I)  # health cover
+_AHL = re.compile(r"\b(Housing Levy|AHL)\b", re.I)  # employee share; the employer row is not in deductions
 _NITA = "NITA"  # employer-borne: shown for information, never part of net pay
 
-COLUMNS = ("pa_gross_pay", "pa_paye", "pa_nssf", "pa_sha", "pa_nita", "pa_other_deductions", "pa_net_pay")
+COLUMNS = ("pa_gross_pay", "pa_paye", "pa_nssf", "pa_sha", "pa_housing_levy", "pa_nita", "pa_other_deductions", "pa_net_pay")
 
 
 def add_slip_amounts(doc, method=None):
@@ -67,6 +68,8 @@ def summarise(slips, details):
 				t["pa_nssf"] += amount
 			elif _SHA.search(base):
 				t["pa_sha"] += amount
+			elif _AHL.search(base):
+				t["pa_housing_levy"] += amount
 			else:
 				t["pa_other_deductions"] += amount
 	return out

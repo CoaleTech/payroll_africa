@@ -82,6 +82,7 @@ _GRID_LABELS = (
 	("pa_paye", "PAYE"),
 	("pa_nssf", "NSSF"),
 	("pa_sha", "SHA"),
+	("pa_housing_levy", "Housing Levy"),
 	("pa_nita", "NITA (Employer)"),
 	("pa_other_deductions", "Other Deductions"),
 	("pa_net_pay", "Net Pay"),
@@ -109,7 +110,7 @@ def _payroll_grid_fields():
 
 
 def _set_payroll_grid_columns():
-	"""Grid fits 10 width units: free room for the 7 amount columns by listing only the employee name."""
+	"""Grid fits 10 width units: free room for the 8 amount columns by listing only the employee name."""
 	for fieldname in ("employee", "department", "designation"):
 		frappe.make_property_setter({
 			"doctype": "Payroll Employee Detail", "fieldname": fieldname,

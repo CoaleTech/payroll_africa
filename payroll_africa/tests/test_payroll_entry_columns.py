@@ -25,12 +25,12 @@ class TestSummarise(unittest.TestCase):
 		]
 		t = summarise(slips, details)["E1"]
 		self.assertEqual(
-			(t["pa_paye"], t["pa_nssf"], t["pa_sha"], t["pa_nita"], t["pa_other_deductions"]),
-			(20000, 6000, 2750, 50, 5250),
+			(t["pa_paye"], t["pa_nssf"], t["pa_sha"], t["pa_housing_levy"], t["pa_nita"], t["pa_other_deductions"]),
+			(20000, 6000, 2750, 1500, 50, 3750),
 		)
 		# NITA is employer-borne, so it must not enter the gross - deductions = net arithmetic.
 		self.assertEqual(
-			t["pa_gross_pay"] - t["pa_paye"] - t["pa_nssf"] - t["pa_sha"] - t["pa_other_deductions"],
+			t["pa_gross_pay"] - t["pa_paye"] - t["pa_nssf"] - t["pa_sha"] - t["pa_housing_levy"] - t["pa_other_deductions"],
 			t["pa_net_pay"],
 		)
 

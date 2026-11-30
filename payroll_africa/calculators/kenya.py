@@ -52,11 +52,10 @@ class KenyaCalculator(BaseCalculator):
 		return results
 
 	def _get_taxable_pay(self, salary_slip, gross):
-		"""Sum of tax-applicable earnings; gross when the slip has no earning rows."""
-		rows = [r for r in salary_slip.earnings or [] if not r.statistical_component]
-		if not rows:
-			return gross
-		return sum(flt(r.amount) for r in rows if r.is_tax_applicable)
+		"""Sum of tax-applicable earnings; gross when none is flagged (e.g. a structure that
+		leaves Is Tax Applicable off and taxes through its own formula)."""
+		taxable = sum(flt(r.amount) for r in salary_slip.earnings or [] if r.is_tax_applicable and not r.statistical_component)
+		return taxable or gross
 
 	def _other_exempt_deductions(self, salary_slip):
 		"""Pre-tax deductions on the slip that this calculator does not compute (e.g. a pension row)."""
